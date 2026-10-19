@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"time"
@@ -12,6 +13,16 @@ import (
 )
 
 const retryDelay = 10 * time.Second
+
+// Lần check-in đầu mỗi ngày nằm trong khoảng này, tính cả hai mốc.
+const (
+	firstCheckInH = 7
+	firstCheckInM = 38
+	firstCheckInS = 0
+	lastCheckInH  = 7
+	lastCheckInM  = 45
+	lastCheckInS  = 0
+)
 
 // actionWindow là khung retry liên tục. Hết giờ hoặc đã thành công thì dừng.
 type actionWindow struct {
@@ -27,7 +38,7 @@ type actionWindow struct {
 
 func dayWindows() []actionWindow {
 	return []actionWindow{
-		{Action: "check-in", Label: "check-in", StartH: 7, StartM: 40, StartS: 0, EndH: 8, EndM: 25, EndS: 0},
+		{Action: "check-in", Label: "check-in", StartH: 7, StartM: 38, StartS: 0, EndH: 8, EndM: 25, EndS: 0},
 		{Action: "check-out", Label: "check-out", StartH: 17, StartM: 0, StartS: 0, EndH: 17, EndM: 40, EndS: 0},
 	}
 }
@@ -43,12 +54,13 @@ func Run(runner Runner) error {
 		return fmt.Errorf("load timezone: %w", err)
 	}
 
-	fmt.Printf("appbip schedule (Mon–Fri, %s) — check-in 07:40–08:25, check-out 17:00–17:40, retry mỗi %s đến khi OK hoặc hết giờ — Ctrl+C to stop\n", loc.String(), retryDelay)
+	fmt.Printf("appbip schedule (Mon–Fri, %s) — check-in lần 1 random 07:38:00–07:45:00 rồi retry đến 08:25, check-out 17:00–17:40, retry mỗi %s đến khi OK hoặc hết giờ — Ctrl+C to stop\n", loc.String(), retryDelay)
 
 	var (
-		planDate  time.Time
-		succeeded = map[string]bool{}
-		attempt   = map[string]int{}
+		planDate     time.Time
+		firstCheckIn time.Time
+		succeeded    = map[string]bool{}
+		attempt      = map[string]int{}
 	)
 
 	for {
@@ -58,7 +70,8 @@ func Run(runner Runner) error {
 			planDate = today
 			succeeded = map[string]bool{}
 			attempt = map[string]int{}
-			printPlan(now)
+			firstCheckIn = rollFirstCheckIn(now)
+			printPlan(now, firstCheckIn)
 		}
 
 		if !isWorkday(now.Weekday()) {
@@ -81,6 +94,13 @@ func Run(runner Runner) error {
 		}
 
 		start, end := windowBounds(now, *win)
+		if win.Action == "check-in" && attempt[win.Action] == 0 && now.Before(firstCheckIn) {
+			fmt.Printf("next: check-in lần 1 at %s (retry đến %s)\n", firstCheckIn.Format("15:04:05"), end.Format("15:04:05"))
+			if err := sleepUntil(firstCheckIn); err != nil {
+				return err
+			}
+			continue
+		}
 		if now.Before(start) {
 			fmt.Printf("next: %s at %s (retry đến %s)\n", win.Label, start.Format("15:04:05"), end.Format("15:04:05"))
 			if err := sleepUntil(start); err != nil {
@@ -144,16 +164,30 @@ func isWorkday(d time.Weekday) bool {
 	return d >= time.Monday && d <= time.Friday
 }
 
-func printPlan(now time.Time) {
+func printPlan(now, firstCheckIn time.Time) {
 	if !isWorkday(now.Weekday()) {
 		fmt.Printf("=== %s (%s) weekend — no jobs ===\n", now.Format("2006-01-02"), now.Weekday())
 		return
 	}
 	fmt.Printf("=== %s (%s) ===\n", now.Format("2006-01-02"), now.Weekday())
 	for _, w := range dayWindows() {
-		start, end := windowBounds(now, w)
+		_, end := windowBounds(now, w)
+		if w.Action == "check-in" {
+			fmt.Printf("  %-12s lần 1 %s  rồi retry mỗi %s đến %s\n", w.Label, firstCheckIn.Format("15:04:05"), retryDelay, end.Format("15:04:05"))
+			continue
+		}
+		start, _ := windowBounds(now, w)
 		fmt.Printf("  %-12s %s → %s  retry mỗi %s đến khi OK\n", w.Label, start.Format("15:04:05"), end.Format("15:04:05"), retryDelay)
 	}
+}
+
+// rollFirstCheckIn picks one second in [07:38:00, 07:45:00] on the same calendar day.
+func rollFirstCheckIn(day time.Time) time.Time {
+	loc := day.Location()
+	start := time.Date(day.Year(), day.Month(), day.Day(), firstCheckInH, firstCheckInM, firstCheckInS, 0, loc)
+	end := time.Date(day.Year(), day.Month(), day.Day(), lastCheckInH, lastCheckInM, lastCheckInS, 0, loc)
+	span := int(end.Sub(start)/time.Second) + 1
+	return start.Add(time.Duration(rand.IntN(span)) * time.Second)
 }
 
 func nextWeekday(now time.Time) time.Time {

@@ -17,7 +17,7 @@ func TestWindowBounds(t *testing.T) {
 	}
 	inStart, inEnd := windowBounds(day, wins[0])
 	outStart, outEnd := windowBounds(day, wins[1])
-	if inStart.Format("15:04:05") != "07:40:00" || inEnd.Format("15:04:05") != "08:25:00" {
+	if inStart.Format("15:04:05") != "07:38:00" || inEnd.Format("15:04:05") != "08:25:00" {
 		t.Fatalf("check-in window %s → %s", inStart.Format("15:04:05"), inEnd.Format("15:04:05"))
 	}
 	if outStart.Format("15:04:05") != "17:00:00" || outEnd.Format("15:04:05") != "17:40:00" {
@@ -56,6 +56,20 @@ func TestActiveWindow(t *testing.T) {
 	w = activeWindow(at(17, 10, 0), map[string]bool{"check-in": true, "check-out": true})
 	if w != nil {
 		t.Fatalf("both done want nil, got %+v", w)
+	}
+}
+
+func TestRollFirstCheckIn_WithinRange(t *testing.T) {
+	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+	day := time.Date(2026, 10, 19, 6, 0, 0, 0, loc)
+	for i := 0; i < 400; i++ {
+		got := rollFirstCheckIn(day)
+		if got.Before(time.Date(2026, 10, 19, 7, 38, 0, 0, loc)) || got.After(time.Date(2026, 10, 19, 7, 45, 0, 0, loc)) {
+			t.Fatalf("roll %s outside 07:38:00–07:45:00", got.Format("15:04:05"))
+		}
+		if got.Nanosecond() != 0 || got.Location().String() != loc.String() {
+			t.Fatalf("roll %s not whole second in %s", got, loc)
+		}
 	}
 }
 

@@ -78,7 +78,7 @@ Usage:
   appbip schedule
 
 Schedule (giờ VN, Asia/Ho_Chi_Minh, thứ 2–thứ 6; không chấm T7/CN):
-  check-in  07:40:00 → 08:25:00  (fail thì cleanup, chờ 10s, retry đến khi OK hoặc hết giờ)
+  check-in  lần 1 random 07:38:00–07:45:00, lỗi thì cleanup, chờ 10s, retry đến 08:25:00
   check-out 17:00:00 → 17:40:00  (cùng cách)
   Mỗi bước trong flow cách nhau 3s
   Failures → logs/YYYY-MM-DD.log
