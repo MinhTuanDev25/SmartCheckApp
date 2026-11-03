@@ -86,6 +86,5 @@ Schedule (giờ VN, Asia/Ho_Chi_Minh, thứ 2–thứ 6; không chấm T7/CN):
 Env:
   APPBIP_ADB     Đường dẫn adb.exe (nếu chưa có trong PATH)
   APPBIP_DEVICE  ADB device serial (optional)
-  APPBIP_PIN     PIN mặc định 123456
   APPBIP_TZ      Timezone (mặc định Asia/Ho_Chi_Minh)`)
 }

@@ -132,10 +132,62 @@ func (c *Client) Tap(x, y int) error {
 	return err
 }
 
+// Text gõ chuỗi vào ô đang focus. Bọc nháy đơn để shell trên máy không hiểu sai @ $ & ; ...
 func (c *Client) Text(text string) error {
 	escaped := strings.ReplaceAll(text, " ", "%s")
-	_, err := c.deviceCmd("shell", "input", "text", escaped)
+	quoted := "'" + strings.ReplaceAll(escaped, "'", `'\''`) + "'"
+	_, err := c.deviceCmd("shell", "input", "text", quoted)
 	return err
+}
+
+// KeyEvents gửi nhiều phím trong một lệnh adb.
+func (c *Client) KeyEvents(codes ...int) error {
+	if len(codes) == 0 {
+		return nil
+	}
+	args := []string{"shell", "input", "keyevent"}
+	for _, code := range codes {
+		args = append(args, itoa(code))
+	}
+	_, err := c.deviceCmd(args...)
+	return err
+}
+
+// ClearFocusedField: con trỏ về cuối ô rồi xóa n ký tự.
+func (c *Client) ClearFocusedField(n int) error {
+	if err := c.KeyEvent(123); err != nil { // KEYCODE_MOVE_END
+		return err
+	}
+	codes := make([]int, n)
+	for i := range codes {
+		codes[i] = 67 // KEYCODE_DEL
+	}
+	return c.KeyEvents(codes...)
+}
+
+// KeyboardShown đọc mInputShown từ dumpsys input_method.
+func (c *Client) KeyboardShown() (bool, error) {
+	out, err := c.deviceCmd("shell", "dumpsys", "input_method")
+	if err != nil {
+		return false, err
+	}
+	return strings.Contains(out, "mInputShown=true"), nil
+}
+
+// HideKeyboard bấm BACK chỉ khi bàn phím đang hiện — BACK lúc không có bàn phím sẽ thoát màn hình.
+func (c *Client) HideKeyboard() error {
+	shown, err := c.KeyboardShown()
+	if err != nil || !shown {
+		return err
+	}
+	if err := c.KeyEvent(4); err != nil { // KEYCODE_BACK
+		return err
+	}
+	c.Sleep(800 * time.Millisecond)
+	if shown, err := c.KeyboardShown(); err == nil && shown {
+		return fmt.Errorf("keyboard still shown after BACK")
+	}
+	return nil
 }
 
 func (c *Client) Launch(pkg, activity string) error {

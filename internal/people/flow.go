@@ -10,8 +10,7 @@ import (
 )
 
 const (
-	Package    = "com.people.fis.hdbank.pro"
-	DefaultPIN = "123456"
+	Package = "com.people.fis.hdbank.pro"
 
 	// Kích thước tham chiếu Vsmart Active 1+ (1080×2260). Máy khác scale theo wm size.
 	refScreenWidth  = 1080
@@ -21,7 +20,7 @@ const (
 	EnableAttendanceAction = true
 	EnableConfirmAction    = true
 
-	// Đợi UI load sau PIN / sau mở màn wifi trước khi báo miss.
+	// Đợi UI load sau đăng nhập / sau mở màn wifi trước khi báo miss.
 	UIWaitTimeout = 15 * time.Second
 )
 
@@ -30,7 +29,6 @@ const AppLabel = "People HDBank"
 const (
 	WifiMenuLabel   = "Chấm công Wifi" // nút trên màn hình chính app
 	WifiScreenTitle = "Chấm công WIFI" // tiêu đề màn hình chấm công
-	PINFieldLabel   = "Nhập mã pin"
 	ConfirmLabel    = "XÁC NHẬN"
 )
 
@@ -101,28 +99,20 @@ func (r *Runner) run(action string) (err error) {
 	fmt.Printf("[%s] tapped %s at (%d, %d)\n", action, AppLabel, x, y)
 	r.wait()
 
-	fmt.Printf("[%s] entering PIN...\n", action)
-	pin := os.Getenv("APPBIP_PIN")
-	if pin == "" {
-		pin = DefaultPIN
-	}
-	onPIN, err := r.adb.HasLabel(PINFieldLabel)
+	fmt.Printf("[%s] waiting for login screen (up to %s)...\n", action, UIWaitTimeout)
+	onLogin, err := r.waitLoginOrHome(action)
 	if err != nil {
-		return fmt.Errorf("check PIN screen: %w", err)
-	}
-	if !onPIN {
-		return fmt.Errorf("PIN screen not shown (missing %q)", PINFieldLabel)
-	}
-	x, y, err = r.adb.TapByLabelContains(PINFieldLabel)
-	if err != nil {
-		return fmt.Errorf("focus PIN field: %w", err)
-	}
-	fmt.Printf("[%s] tapped PIN field at (%d, %d)\n", action, x, y)
-	r.adb.Sleep(500 * time.Millisecond)
-	if err := r.adb.Text(pin); err != nil {
 		return err
 	}
+	if onLogin {
+		if err := r.login(action); err != nil {
+			return fmt.Errorf("login: %w", err)
+		}
+	} else {
+		fmt.Printf("[%s] already logged in — skip login\n", action)
+	}
 
+	r.dismissConnectError(action)
 	fmt.Printf("[%s] waiting for Chấm công Wifi (up to %s)...\n", action, UIWaitTimeout)
 	wifiNeedles := []string{
 		WifiMenuLabel,
@@ -153,6 +143,7 @@ func (r *Runner) run(action string) (err error) {
 		checkPoint = CheckOutButton
 	}
 
+	r.dismissConnectError(action)
 	fmt.Printf("[%s] waiting for %s (up to %s)...\n", action, checkLabel, UIWaitTimeout)
 	if EnableAttendanceAction {
 		x, y, matched, err = r.adb.WaitAndTapAnyContains(UIWaitTimeout, checkNeedles...)

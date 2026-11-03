@@ -31,7 +31,13 @@ func (c *Client) DumpUI(retries int) (string, error) {
 	}
 	var lastErr error
 	for i := 0; i < retries; i++ {
-		_, err := c.deviceCmd("shell", "uiautomator", "dump", "/sdcard/appbip_ui.xml")
+		// Xóa file cũ trước: dump lỗi ("null root node") vẫn exit 0 và để lại file lần trước.
+		_, _ = c.deviceCmd("shell", "rm", "-f", "/sdcard/appbip_ui.xml")
+		// Lỗi ("null root node") in ra stderr, stdout trống — chỉ tin khi stdout báo đã dump.
+		res, err := c.deviceCmd("shell", "uiautomator", "dump", "/sdcard/appbip_ui.xml")
+		if err == nil && !strings.Contains(res, "dumped to") {
+			err = fmt.Errorf("uiautomator dump failed (no root node)")
+		}
 		if err != nil {
 			lastErr = err
 			c.Sleep(2 * time.Second)
@@ -517,6 +523,108 @@ func matchScore(m uiMatch) int {
 	}
 	score -= m.area / 5000
 	return score
+}
+
+// Rect là bounds của một node: [X1,Y1][X2,Y2].
+type Rect struct {
+	X1, Y1, X2, Y2 int
+}
+
+func (r Rect) Center() (int, int) {
+	return (r.X1 + r.X2) / 2, (r.Y1 + r.Y2) / 2
+}
+
+func (r Rect) Area() int {
+	return (r.X2 - r.X1) * (r.Y2 - r.Y1)
+}
+
+// ContainsCenter: tâm của o nằm trong r.
+func (r Rect) ContainsCenter(o Rect) bool {
+	x, y := o.Center()
+	return x >= r.X1 && x <= r.X2 && y >= r.Y1 && y <= r.Y2
+}
+
+// Node là một phần tử UI đã parse từ uiautomator dump (theo thứ tự xuất hiện trong cây).
+type Node struct {
+	Class      string
+	ResourceID string
+	Text       string
+	Desc       string
+	Bounds     Rect
+	Clickable  bool
+	Password   bool
+	Focused    bool
+}
+
+// Label: text nếu có, không thì content-desc.
+func (n Node) Label() string {
+	return displayValue(n.Text, n.Desc)
+}
+
+func (n Node) IsEditText() bool {
+	return strings.HasSuffix(n.Class, "EditText")
+}
+
+// FoldVN: chữ thường, bỏ dấu tiếng Việt — dùng để so label.
+func FoldVN(s string) string {
+	return foldVN(s)
+}
+
+// ParseNodes đọc mọi node có bounds hợp lệ. Text giữ nguyên (không trim) để so giá trị ô nhập.
+func ParseNodes(dump string) []Node {
+	var nodes []Node
+	decoder := xml.NewDecoder(strings.NewReader(dump))
+	for {
+		tok, err := decoder.Token()
+		if err != nil {
+			break
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok || se.Name.Local != "node" {
+			continue
+		}
+		var n Node
+		var bounds string
+		for _, attr := range se.Attr {
+			switch attr.Name.Local {
+			case "class":
+				n.Class = attr.Value
+			case "resource-id":
+				n.ResourceID = attr.Value
+			case "text":
+				n.Text = attr.Value
+			case "content-desc":
+				n.Desc = strings.TrimSpace(attr.Value)
+			case "bounds":
+				bounds = attr.Value
+			case "clickable":
+				n.Clickable = attr.Value == "true"
+			case "password":
+				n.Password = attr.Value == "true"
+			case "focused":
+				n.Focused = attr.Value == "true"
+			}
+		}
+		m := boundsRe.FindStringSubmatch(bounds)
+		if len(m) != 5 {
+			continue
+		}
+		n.Bounds.X1, _ = strconv.Atoi(m[1])
+		n.Bounds.Y1, _ = strconv.Atoi(m[2])
+		n.Bounds.X2, _ = strconv.Atoi(m[3])
+		n.Bounds.Y2, _ = strconv.Atoi(m[4])
+		nodes = append(nodes, n)
+	}
+	return nodes
+}
+
+// Nodes dumps the current screen and parses it.
+func (c *Client) Nodes() ([]Node, error) {
+	dump, err := c.DumpUI(5)
+	if err != nil {
+		return nil, err
+	}
+	return ParseNodes(dump), nil
 }
 
 func boundsArea(bounds string) int {
