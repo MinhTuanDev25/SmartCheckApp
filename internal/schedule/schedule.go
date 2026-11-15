@@ -14,6 +14,10 @@ import (
 
 const retryDelay = 10 * time.Second
 
+// IncludeSaturday: true = chấm công cả thứ 7 (cùng khung giờ như ngày thường);
+// false = chỉ thứ 2–thứ 6. Chủ nhật luôn nghỉ.
+var IncludeSaturday = true
+
 // Lần check-in đầu mỗi ngày nằm trong khoảng này, tính cả hai mốc.
 const (
 	firstCheckInH = 7
@@ -54,7 +58,7 @@ func Run(runner Runner) error {
 		return fmt.Errorf("load timezone: %w", err)
 	}
 
-	fmt.Printf("appbip schedule (Mon–Fri, %s) — check-in lần 1 random 07:38:00–07:45:00 rồi retry đến 08:25, check-out 17:00–17:40, retry mỗi %s đến khi OK hoặc hết giờ — Ctrl+C to stop\n", loc.String(), retryDelay)
+	fmt.Printf("appbip schedule (%s, %s) — check-in lần 1 random 07:38:00–07:45:00 rồi retry đến 08:25, check-out 17:00–17:40, retry mỗi %s đến khi OK hoặc hết giờ — Ctrl+C to stop\n", workdaysLabel(), loc.String(), retryDelay)
 
 	var (
 		planDate     time.Time
@@ -161,12 +165,22 @@ func activeWindow(now time.Time, succeeded map[string]bool) *actionWindow {
 }
 
 func isWorkday(d time.Weekday) bool {
+	if d == time.Saturday {
+		return IncludeSaturday
+	}
 	return d >= time.Monday && d <= time.Friday
+}
+
+func workdaysLabel() string {
+	if IncludeSaturday {
+		return "Mon–Sat"
+	}
+	return "Mon–Fri"
 }
 
 func printPlan(now, firstCheckIn time.Time) {
 	if !isWorkday(now.Weekday()) {
-		fmt.Printf("=== %s (%s) weekend — no jobs ===\n", now.Format("2006-01-02"), now.Weekday())
+		fmt.Printf("=== %s (%s) off day — no jobs ===\n", now.Format("2006-01-02"), now.Weekday())
 		return
 	}
 	fmt.Printf("=== %s (%s) ===\n", now.Format("2006-01-02"), now.Weekday())

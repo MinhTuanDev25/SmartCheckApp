@@ -73,7 +73,35 @@ func TestRollFirstCheckIn_WithinRange(t *testing.T) {
 	}
 }
 
+func TestIncludeSaturday(t *testing.T) {
+	defer func(old bool) { IncludeSaturday = old }(IncludeSaturday)
+	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+	fri := time.Date(2026, 9, 18, 18, 0, 0, 0, loc)
+	sat := time.Date(2026, 9, 19, 18, 0, 0, 0, loc)
+
+	IncludeSaturday = true
+	if !isWorkday(time.Saturday) || isWorkday(time.Sunday) || !isWorkday(time.Friday) {
+		t.Fatalf("IncludeSaturday=true: want Sat on, Sun off, Fri on")
+	}
+	if got, want := nextWeekday(fri), time.Date(2026, 9, 19, 0, 0, 0, 0, loc); !got.Equal(want) {
+		t.Fatalf("nextWeekday(Fri) = %s, want Sat %s", got, want)
+	}
+	if got, want := nextWeekday(sat), time.Date(2026, 9, 21, 0, 0, 0, 0, loc); !got.Equal(want) {
+		t.Fatalf("nextWeekday(Sat) = %s, want Mon %s", got, want)
+	}
+
+	IncludeSaturday = false
+	if isWorkday(time.Saturday) || isWorkday(time.Sunday) || !isWorkday(time.Friday) {
+		t.Fatalf("IncludeSaturday=false: want Sat off, Sun off, Fri on")
+	}
+	if got, want := nextWeekday(fri), time.Date(2026, 9, 21, 0, 0, 0, 0, loc); !got.Equal(want) {
+		t.Fatalf("nextWeekday(Fri) = %s, want Mon %s", got, want)
+	}
+}
+
 func TestNextWeekday_SkipsSatSun(t *testing.T) {
+	defer func(old bool) { IncludeSaturday = old }(IncludeSaturday)
+	IncludeSaturday = false
 	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
 	mon := time.Date(2026, 9, 14, 18, 0, 0, 0, loc)
 	got := nextWeekday(mon)
