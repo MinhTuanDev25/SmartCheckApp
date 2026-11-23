@@ -18,6 +18,12 @@ const retryDelay = 10 * time.Second
 // false = chỉ thứ 2–thứ 6. Chủ nhật luôn nghỉ.
 var IncludeSaturday = true
 
+// Holidays: các ngày nghỉ (YYYY-MM-DD, giờ VN) — schedule không chấm công ngày này,
+// kể cả khi rơi vào thứ 2–thứ 7. Thêm/bớt ngày ở đây rồi build lại.
+var Holidays = []string{
+	"2026-11-24",
+}
+
 // Lần check-in đầu mỗi ngày nằm trong khoảng này, tính cả hai mốc.
 const (
 	firstCheckInH = 7
@@ -78,7 +84,7 @@ func Run(runner Runner) error {
 			printPlan(now, firstCheckIn)
 		}
 
-		if !isWorkday(now.Weekday()) {
+		if !isWorkDate(now) {
 			wake := nextWeekday(now)
 			fmt.Printf("off day — sleeping until %s\n", wake.Format("2006-01-02 15:04:05"))
 			if err := sleepUntil(wake); err != nil {
@@ -171,6 +177,21 @@ func isWorkday(d time.Weekday) bool {
 	return d >= time.Monday && d <= time.Friday
 }
 
+func isHoliday(t time.Time) bool {
+	day := t.Format("2006-01-02")
+	for _, h := range Holidays {
+		if h == day {
+			return true
+		}
+	}
+	return false
+}
+
+// isWorkDate: đúng thứ cần chấm và không nằm trong Holidays.
+func isWorkDate(t time.Time) bool {
+	return isWorkday(t.Weekday()) && !isHoliday(t)
+}
+
 func workdaysLabel() string {
 	if IncludeSaturday {
 		return "Mon–Sat"
@@ -179,8 +200,12 @@ func workdaysLabel() string {
 }
 
 func printPlan(now, firstCheckIn time.Time) {
-	if !isWorkday(now.Weekday()) {
-		fmt.Printf("=== %s (%s) off day — no jobs ===\n", now.Format("2006-01-02"), now.Weekday())
+	if !isWorkDate(now) {
+		reason := "off day"
+		if isHoliday(now) {
+			reason = "holiday"
+		}
+		fmt.Printf("=== %s (%s) %s — no jobs ===\n", now.Format("2006-01-02"), now.Weekday(), reason)
 		return
 	}
 	fmt.Printf("=== %s (%s) ===\n", now.Format("2006-01-02"), now.Weekday())
@@ -207,7 +232,7 @@ func rollFirstCheckIn(day time.Time) time.Time {
 func nextWeekday(now time.Time) time.Time {
 	d := now.AddDate(0, 0, 1)
 	d = time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, now.Location())
-	for !isWorkday(d.Weekday()) {
+	for !isWorkDate(d) {
 		d = d.AddDate(0, 0, 1)
 	}
 	return d

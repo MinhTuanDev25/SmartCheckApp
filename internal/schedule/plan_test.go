@@ -99,9 +99,29 @@ func TestIncludeSaturday(t *testing.T) {
 	}
 }
 
+func TestHolidays(t *testing.T) {
+	defer func(old []string) { Holidays = old }(Holidays)
+	Holidays = []string{"2026-11-24"}
+	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+
+	tue := time.Date(2026, 11, 24, 7, 40, 0, 0, loc)
+	if isWorkDate(tue) {
+		t.Fatalf("2026-11-24 is a holiday, want not a work date")
+	}
+	if !isWorkDate(time.Date(2026, 11, 23, 7, 40, 0, 0, loc)) {
+		t.Fatalf("2026-11-23 (Mon) want work date")
+	}
+	mon := time.Date(2026, 11, 23, 18, 0, 0, 0, loc)
+	if got, want := nextWeekday(mon), time.Date(2026, 11, 25, 0, 0, 0, 0, loc); !got.Equal(want) {
+		t.Fatalf("nextWeekday(Mon 23/11) = %s, want Wed %s", got, want)
+	}
+}
+
 func TestNextWeekday_SkipsSatSun(t *testing.T) {
 	defer func(old bool) { IncludeSaturday = old }(IncludeSaturday)
+	defer func(old []string) { Holidays = old }(Holidays)
 	IncludeSaturday = false
+	Holidays = nil
 	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
 	mon := time.Date(2026, 9, 14, 18, 0, 0, 0, loc)
 	got := nextWeekday(mon)
