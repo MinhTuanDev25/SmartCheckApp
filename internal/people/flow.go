@@ -20,8 +20,15 @@ const (
 	EnableAttendanceAction = true
 	EnableConfirmAction    = true
 
-	// Đợi UI load sau đăng nhập / sau mở màn wifi trước khi báo miss.
+	// Đợi app load sau khi mở (màn đăng nhập / màn chính) trước khi báo miss.
 	UIWaitTimeout = 15 * time.Second
+
+	// Đợi nút "Chấm công Wifi" sau đăng nhập.
+	WifiMenuWaitTimeout = 35 * time.Second
+	// Đợi nút CHECK-IN / CHECK-OUT trên màn chấm công wifi.
+	CheckButtonWaitTimeout = 35 * time.Second
+	// Đợi popup XÁC NHẬN sau khi bấm CHECK-IN / CHECK-OUT (tính cả 3s nghỉ đầu).
+	ConfirmWaitTimeout = 40 * time.Second
 )
 
 const AppLabel = "People HDBank"
@@ -113,7 +120,7 @@ func (r *Runner) run(action string) (err error) {
 	}
 
 	r.dismissConnectError(action)
-	fmt.Printf("[%s] waiting for Chấm công Wifi (up to %s)...\n", action, UIWaitTimeout)
+	fmt.Printf("[%s] waiting for Chấm công Wifi (up to %s)...\n", action, WifiMenuWaitTimeout)
 	wifiNeedles := []string{
 		WifiMenuLabel,
 		WifiScreenTitle,
@@ -121,7 +128,7 @@ func (r *Runner) run(action string) (err error) {
 		"Cham cong Wifi",
 		"cham cong wifi",
 	}
-	x, y, matched, err := r.adb.WaitAndTapAnyContains(UIWaitTimeout, wifiNeedles...)
+	x, y, matched, err := r.adb.WaitAndTapAnyContains(WifiMenuWaitTimeout, wifiNeedles...)
 	if err != nil {
 		fx, fy := r.pt(WifiMenuButton)
 		fmt.Printf("[%s] wifi label not found — tap fallback (%d, %d)\n", action, fx, fy)
@@ -144,9 +151,9 @@ func (r *Runner) run(action string) (err error) {
 	}
 
 	r.dismissConnectError(action)
-	fmt.Printf("[%s] waiting for %s (up to %s)...\n", action, checkLabel, UIWaitTimeout)
+	fmt.Printf("[%s] waiting for %s (up to %s)...\n", action, checkLabel, CheckButtonWaitTimeout)
 	if EnableAttendanceAction {
-		x, y, matched, err = r.adb.WaitAndTapAnyContains(UIWaitTimeout, checkNeedles...)
+		x, y, matched, err = r.adb.WaitAndTapAnyContains(CheckButtonWaitTimeout, checkNeedles...)
 		if err != nil {
 			fx, fy := r.pt(checkPoint)
 			fmt.Printf("[%s] %s label not found — tap fallback (%d, %d)\n", action, checkLabel, fx, fy)
@@ -169,7 +176,7 @@ func (r *Runner) run(action string) (err error) {
 		}
 	} else {
 		// Dry-run: chỉ cần thấy nút, không tap.
-		if err := r.adb.WaitForAnyLabelContains(UIWaitTimeout, checkNeedles...); err != nil {
+		if err := r.adb.WaitForAnyLabelContains(CheckButtonWaitTimeout, checkNeedles...); err != nil {
 			r.saveMiss(action, strings.ToLower(checkLabel))
 			return fmt.Errorf("%s button not on wifi screen — abort so next schedule can retry: %w", checkLabel, err)
 		}
@@ -252,10 +259,11 @@ func (r *Runner) clearRecents(action string) error {
 }
 
 func (r *Runner) tapConfirm(action string) error {
-	fmt.Printf("[%s] waiting for confirm popup...\n", action)
-	r.adb.Sleep(3 * time.Second)
+	fmt.Printf("[%s] waiting for confirm popup (up to %s)...\n", action, ConfirmWaitTimeout)
+	const confirmInitialPause = 3 * time.Second
+	r.adb.Sleep(confirmInitialPause)
 
-	if err := r.adb.WaitForConfirmPopup(15 * time.Second); err != nil {
+	if err := r.adb.WaitForConfirmPopup(ConfirmWaitTimeout - confirmInitialPause); err != nil {
 		r.saveMiss(action, "confirm")
 		return fmt.Errorf("confirm popup not shown after attendance tap — abort: %w", err)
 	}
